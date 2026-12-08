@@ -1,6 +1,11 @@
 # Binaries
-bin/
-cartograph
+/bin/
+/cartograph
+
+# Markdown & scratch text files (only README.md may be committed)
+*.md
+!README.md
+*.txt
 
 # Web build artifacts & dependencies
 web/node_modules/
