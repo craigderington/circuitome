@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/cartograph/cartograph/internal/server"
 	"github.com/cartograph/cartograph/internal/telemetry"
 	"github.com/cartograph/cartograph/internal/tui"
+	"github.com/cartograph/cartograph/pkg/graph"
 	"github.com/cartograph/cartograph/web"
 )
 
@@ -335,6 +337,7 @@ func runTraceCommand(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	bindServeFlags(fs, &opts)
 	keepServing := fs.Bool("serve", true, "keep HTTP/WS server alive after command finishes")
+	loopReplay := fs.Bool("loop", true, "continuously replay captured trace frames while serving")
 	if err := fs.Parse(flagArgs); err != nil {
 		return err
 	}
@@ -366,13 +369,40 @@ func runTraceCommand(args []string) error {
 	fmt.Printf("Cartograph [GO-TRACE] viewport: http://%s\n", addr)
 	fmt.Printf("Running: %s\n", strings.Join(cmdArgs, " "))
 
+	var (
+		capMu    sync.Mutex
+		captured []graph.RuntimePulseBatch
+		nodeSet  = make(map[string]struct{})
+		edgeSet  = make(map[string]struct{})
+	)
+	recordAndPublish := func(batch graph.RuntimePulseBatch) {
+		capMu.Lock()
+		captured = append(captured, batch)
+		for id := range batch.NodeHeat {
+			nodeSet[id] = struct{}{}
+		}
+		for _, ep := range batch.EdgePulses {
+			edgeSet[ep.EdgeID] = struct{}{}
+		}
+		capMu.Unlock()
+		srv.PublishPulse(batch)
+	}
+
 	runner := telemetry.NewGoRunner(absRepo, cmdArgs, srv.Topology)
-	runErr := runner.Start(ctx, srv.PublishPulse)
+	runErr := runner.Start(ctx, recordAndPublish)
+
+	capMu.Lock()
+	frames := make([]graph.RuntimePulseBatch, len(captured))
+	copy(frames, captured)
+	nNodes := len(nodeSet)
+	nEdges := len(edgeSet)
+	capMu.Unlock()
+
 	if runErr != nil {
 		fmt.Fprintf(os.Stderr, "runner finished with error: %v\n", runErr)
-	} else {
-		fmt.Println("Trace capture complete — pulses recorded in 60s ring buffer.")
 	}
+	fmt.Printf("Trace capture complete — %d symbols illuminated, %d conduit edges active across %d frames.\n",
+		nNodes, nEdges, len(frames))
 
 	if !*keepServing {
 		stop()
@@ -380,10 +410,51 @@ func runTraceCommand(args []string) error {
 		return runErr
 	}
 
-	fmt.Printf("Press Ctrl+C to stop serving http://%s\n", addr)
+	if *loopReplay && len(frames) > 0 {
+		fmt.Printf("Replaying captured trace in a loop at http://%s (Space in browser to pause/scrub, Ctrl+C to exit)\n", addr)
+		go replayCapturedFrames(ctx, srv, frames)
+	} else {
+		fmt.Printf("Press Ctrl+C to stop serving http://%s\n", addr)
+	}
+
 	<-ctx.Done()
 	<-srvErr
 	return runErr
+}
+
+func replayCapturedFrames(ctx context.Context, srv *server.Server, frames []graph.RuntimePulseBatch) {
+	const frameInterval = 90 * time.Millisecond
+	const cyclePause = 1200 * time.Millisecond
+
+	idx := 0
+	ticker := time.NewTicker(frameInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if srv.Status().Paused {
+				continue
+			}
+			f := frames[idx]
+			f.TimestampMs = time.Now().UnixMilli()
+			srv.PublishPulse(f)
+			idx++
+			if idx >= len(frames) {
+				idx = 0
+				// Brief cool-down so each test cascade reads distinctly.
+				timer := time.NewTimer(cyclePause)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+			}
+		}
+	}
 }
 
 func waitForPort(ctx context.Context, addr string, timeout time.Duration) error {

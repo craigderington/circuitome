@@ -710,19 +710,40 @@ FAIL
 	if !ok || failHeat.ErrorCount != 1 {
 		t.Fatalf("expected failed test node with ErrorCount=1, got %+v (ok=%v)", failHeat, ok)
 	}
-	if len(failBatch.EdgePulses) == 0 || failBatch.EdgePulses[0].Kind != graph.PulseError {
+	foundErrEdge := false
+	for _, ep := range failBatch.EdgePulses {
+		if ep.EdgeID == "pkg/engine.TestEngineStart->pkg/engine.Start:call" && ep.Kind == graph.PulseError {
+			foundErrEdge = true
+		}
+	}
+	if !foundErrEdge {
 		t.Fatalf("expected crimson PulseError on failing test edge, got %+v", failBatch.EdgePulses)
 	}
 }
 
 func TestGoRunnerPrepareCommandAndErrors(t *testing.T) {
-	// 1. Auto-injects -cpuprofile for `go test ./...`.
+	// 1. Auto-injects -cpuprofile, -v, and -count=1 for `go test ./...`.
 	args, prof, injected := prepareGoCommand([]string{"go", "test", "./..."}, "/tmp/profdir")
 	if !injected || prof == "" {
 		t.Fatalf("expected -cpuprofile injection for go test, got injected=%v prof=%q args=%v", injected, prof, args)
 	}
 	if args[0] != "go" || args[1] != "test" || !strings.HasPrefix(args[2], "-cpuprofile=") {
 		t.Fatalf("unexpected prepared args: %v", args)
+	}
+	if !hasFlag(args[2:], "-v") || !hasFlag(args[2:], "-count") {
+		t.Fatalf("expected -v and -count=1 auto-injection, got args=%v", args)
+	}
+
+	// Verify call-graph propagation and multi-frame wave expansion on test output.
+	topo := sampleTestTopology()
+	passOut := "=== RUN   TestEngineStart\n--- PASS: TestEngineStart (0.02s)\nPASS\n"
+	passBatch := parseGoTestOutput(passOut, topo, 1733680007000)
+	if _, ok := passBatch.NodeHeat["pkg/engine.Start"]; !ok {
+		t.Fatalf("expected downstream callee pkg/engine.Start illuminated from TestEngineStart, got %+v", passBatch.NodeHeat)
+	}
+	frames := expandWaveFrames(passBatch, topo)
+	if len(frames) < 4 {
+		t.Fatalf("expected multi-frame wave expansion (>=4 frames), got %d", len(frames))
 	}
 
 	// 2. Respects existing -cpuprofile flag.

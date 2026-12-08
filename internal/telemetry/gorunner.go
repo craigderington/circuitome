@@ -97,7 +97,9 @@ func (g *GoRunner) Start(ctx context.Context, emit func(graph.RuntimePulseBatch)
 	mergePulseBatch(&batch, testBatch)
 
 	if emit != nil && (len(batch.NodeHeat) > 0 || len(batch.EdgePulses) > 0) {
-		emit(batch)
+		for _, frame := range expandWaveFrames(batch, topo) {
+			emit(frame)
+		}
 	}
 
 	if runErr != nil {
@@ -140,11 +142,17 @@ func (g *GoRunner) runMultiPackageGoTest(ctx context.Context, tmpDir string, emi
 		profPath := filepath.Join(tmpDir, fmt.Sprintf("cpu-%d.pprof", i))
 		binPath := filepath.Join(tmpDir, fmt.Sprintf("pkg-%d.test", i))
 
-		cmdArgs := make([]string, 0, len(baseFlags)+6)
+		cmdArgs := make([]string, 0, len(baseFlags)+8)
 		cmdArgs = append(cmdArgs, g.command[0], "test")
 		cmdArgs = append(cmdArgs, "-cpuprofile="+profPath)
 		if !hasFlag(baseFlags, "-o") {
 			cmdArgs = append(cmdArgs, "-o="+binPath)
+		}
+		if !hasFlag(baseFlags, "-v") {
+			cmdArgs = append(cmdArgs, "-v")
+		}
+		if !hasFlag(baseFlags, "-count") {
+			cmdArgs = append(cmdArgs, "-count=1")
 		}
 		cmdArgs = append(cmdArgs, baseFlags...)
 		cmdArgs = append(cmdArgs, pkg)
@@ -173,7 +181,9 @@ func (g *GoRunner) runMultiPackageGoTest(ctx context.Context, tmpDir string, emi
 		mergePulseBatch(&batch, parseGoTestOutput(out, topo, nowMs))
 
 		if emit != nil && (len(batch.NodeHeat) > 0 || len(batch.EdgePulses) > 0) {
-			emit(batch)
+			for _, frame := range expandWaveFrames(batch, topo) {
+				emit(frame)
+			}
 		}
 	}
 
@@ -231,6 +241,12 @@ func prepareGoCommand(cmd []string, tmpDir string) (prepared []string, cpuProfil
 	extra := []string{"-cpuprofile=" + cpuProfilePath}
 	if !hasFlag(cmd[2:], "-o") {
 		extra = append(extra, "-o="+filepath.Join(tmpDir, "pkg.test"))
+	}
+	if !hasFlag(cmd[2:], "-v") {
+		extra = append(extra, "-v")
+	}
+	if !hasFlag(cmd[2:], "-count") {
+		extra = append(extra, "-count=1")
 	}
 
 	out := make([]string, 0, len(cmd)+len(extra))
@@ -461,9 +477,198 @@ func parseGoTestOutput(output string, topo graph.TopologySnapshot, nowMs int64) 
 	}
 
 	if len(batch.NodeHeat) > 0 {
+		propagateCallGraphHeat(&batch, topo.Edges, 3)
 		batch.EdgePulses = deriveAdjacentEdgePulses(batch.NodeHeat, topo.Edges)
 	}
 	return batch
+}
+
+// propagateCallGraphHeat walks downstream call edges up to maxHops from seed
+// test symbols so executed tests illuminate the production call chains they
+// exercise (even when short tests complete faster than a 10ms pprof sample).
+func propagateCallGraphHeat(batch *graph.RuntimePulseBatch, edges []graph.CallEdge, maxHops int) {
+	if len(batch.NodeHeat) == 0 || len(edges) == 0 || maxHops <= 0 {
+		return
+	}
+
+	outgoing := make(map[string][]graph.CallEdge)
+	for _, e := range edges {
+		if e.Kind == graph.EdgeCall || e.Kind == "" {
+			outgoing[e.SourceID] = append(outgoing[e.SourceID], e)
+		}
+	}
+
+	type frontierItem struct {
+		nodeID string
+		heat   float64
+		calls  float64
+		hasErr bool
+	}
+
+	frontier := make([]frontierItem, 0, len(batch.NodeHeat))
+	for id, h := range batch.NodeHeat {
+		frontier = append(frontier, frontierItem{
+			nodeID: id,
+			heat:   h.CpuHeat,
+			calls:  h.CallsPerSec,
+			hasErr: h.ErrorCount > 0,
+		})
+	}
+	sort.Slice(frontier, func(i, j int) bool { return frontier[i].nodeID < frontier[j].nodeID })
+
+	for hop := 1; hop <= maxHops && len(frontier) > 0; hop++ {
+		decay := math.Pow(0.76, float64(hop))
+		next := make([]frontierItem, 0)
+		seenHop := make(map[string]bool)
+		for _, item := range frontier {
+			for _, e := range outgoing[item.nodeID] {
+				targetHeat := clamp01(item.heat * decay)
+				if targetHeat < 0.14 {
+					continue
+				}
+				cur := batch.NodeHeat[e.TargetID]
+				isNew := cur.CpuHeat == 0 && cur.CallsPerSec == 0
+				if targetHeat > cur.CpuHeat {
+					cur.CpuHeat = targetHeat
+				}
+				cur.CallsPerSec += math.Max(0.5, item.calls*decay)
+				if item.hasErr && hop == 1 {
+					cur.ErrorCount++
+				}
+				batch.NodeHeat[e.TargetID] = cur
+				if isNew && !seenHop[e.TargetID] {
+					seenHop[e.TargetID] = true
+					next = append(next, frontierItem{
+						nodeID: e.TargetID,
+						heat:   targetHeat,
+						calls:  math.Max(0.5, item.calls*decay),
+						hasErr: false,
+					})
+				}
+			}
+		}
+		sort.Slice(next, func(i, j int) bool { return next[i].nodeID < next[j].nodeID })
+		frontier = next
+	}
+}
+
+// expandWaveFrames turns a single package execution snapshot into a short
+// multi-frame activation sequence so tests cascade visibly across the 3D city
+// instead of vanishing in a single 50ms tick.
+func expandWaveFrames(base graph.RuntimePulseBatch, topo graph.TopologySnapshot) []graph.RuntimePulseBatch {
+	if len(base.NodeHeat) == 0 && len(base.EdgePulses) == 0 {
+		return nil
+	}
+
+	// Build outgoing adjacency within the active subgraph so frames cascade
+	// from entrypoints (tests / callers) down into callees.
+	inDegree := make(map[string]int, len(base.NodeHeat))
+	for id := range base.NodeHeat {
+		inDegree[id] = 0
+	}
+	outgoing := make(map[string][]string)
+	for _, e := range topo.Edges {
+		if _, ok := base.NodeHeat[e.SourceID]; !ok {
+			continue
+		}
+		if _, ok := base.NodeHeat[e.TargetID]; !ok {
+			continue
+		}
+		outgoing[e.SourceID] = append(outgoing[e.SourceID], e.TargetID)
+		inDegree[e.TargetID]++
+	}
+
+	// Assign each active node to a wave layer (0..3) via BFS from roots/tests.
+	layerOf := make(map[string]int, len(base.NodeHeat))
+	queue := make([]string, 0, len(base.NodeHeat))
+	for id := range base.NodeHeat {
+		if inDegree[id] == 0 || strings.Contains(id, ".Test") || strings.HasPrefix(id, "Test") {
+			layerOf[id] = 0
+			queue = append(queue, id)
+		}
+	}
+	sort.Strings(queue)
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		curLayer := layerOf[cur]
+		for _, nxt := range outgoing[cur] {
+			if _, seen := layerOf[nxt]; !seen {
+				nextLayer := curLayer + 1
+				if nextLayer > 3 {
+					nextLayer = 3
+				}
+				layerOf[nxt] = nextLayer
+				queue = append(queue, nxt)
+			}
+		}
+	}
+	for id := range base.NodeHeat {
+		if _, seen := layerOf[id]; !seen {
+			layerOf[id] = 1
+		}
+	}
+
+	// Produce 8 frames per package (~640ms at 12.5 Hz replay) ramping across layers
+	// and sustaining peak glow before tapering.
+	const totalFrames = 8
+	frames := make([]graph.RuntimePulseBatch, 0, totalFrames)
+	for f := 0; f < totalFrames; f++ {
+		frame := graph.RuntimePulseBatch{
+			TimestampMs: base.TimestampMs + int64(f*80),
+			NodeHeat:    make(map[string]graph.NodeTelemetry),
+			EdgePulses:  make([]graph.EdgePulse, 0),
+		}
+		maxLayer := f
+		if maxLayer > 3 {
+			maxLayer = 3
+		}
+		taper := 1.0
+		if f >= 5 {
+			taper = 1.0 - float64(f-4)*0.18
+		}
+		for id, h := range base.NodeHeat {
+			layer := layerOf[id]
+			if layer > maxLayer {
+				continue
+			}
+			// Freshly activated layer peaks brightest, then sustains gently.
+			boost := 1.0
+			if f == layer {
+				boost = 1.15
+			}
+			scaled := h
+			scaled.CpuHeat = clamp01(h.CpuHeat * boost * taper)
+			scaled.CallsPerSec = math.Max(1.0, h.CallsPerSec*taper)
+			frame.NodeHeat[id] = scaled
+		}
+		if len(frame.NodeHeat) > 0 {
+			frame.EdgePulses = deriveAdjacentEdgePulses(frame.NodeHeat, topo.Edges)
+			// Keep any explicit edge pulses from base whose endpoints are active.
+			if len(base.EdgePulses) > 0 && f >= 1 && f <= 5 {
+				edgeSet := make(map[string]graph.EdgePulse, len(frame.EdgePulses))
+				for _, p := range frame.EdgePulses {
+					edgeSet[p.EdgeID] = p
+				}
+				for _, p := range base.EdgePulses {
+					p.Intensity = clamp01(p.Intensity * taper)
+					if cur, ok := edgeSet[p.EdgeID]; !ok || p.Intensity > cur.Intensity {
+						edgeSet[p.EdgeID] = p
+					}
+				}
+				merged := make([]graph.EdgePulse, 0, len(edgeSet))
+				for _, p := range edgeSet {
+					merged = append(merged, p)
+				}
+				sort.Slice(merged, func(i, j int) bool { return merged[i].EdgeID < merged[j].EdgeID })
+				frame.EdgePulses = merged
+			}
+		}
+		if len(frame.NodeHeat) > 0 || len(frame.EdgePulses) > 0 {
+			frames = append(frames, frame)
+		}
+	}
+	return frames
 }
 
 func deriveAdjacentEdgePulses(nodeHeat map[string]graph.NodeTelemetry, edges []graph.CallEdge) []graph.EdgePulse {
