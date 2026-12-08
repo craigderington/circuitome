@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cartograph — Living Codebase Cartography</title>
+    <style>
+      :root {
+        --bg-void: #07090f;
+        --bg-slate: #101624;
+        --line-pcb: #1d2942;
+        --ink-cold: #4b6a9b;
+        --cyan: #00f0ff;
+        --amber: #f5a623;
+        --crimson: #ff2e63;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body,
+      #app {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-void);
+        color: #c9d6f0;
+        font-family: ui-monospace, 'JetBrains Mono', 'Fira Code', Menlo, monospace;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .hud-pill {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        padding: 6px 10px;
+        background: rgba(16, 22, 36, 0.84);
+        border: 1px solid var(--line-pcb);
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--cyan);
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div class="hud-pill" id="hud-status">CARTOGRAPH // PHASE 0 BOOTSTRAP</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

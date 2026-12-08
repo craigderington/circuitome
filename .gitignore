@@ -1,0 +1,19 @@
+# Binaries
+bin/
+cartograph
+
+# Web build artifacts & dependencies
+web/node_modules/
+web/dist/
+!web/dist/.gitkeep
+
+# Go coverage / test artifacts
+*.out
+coverage.html
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
