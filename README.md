@@ -4,6 +4,28 @@
 
 Built as a **single self-contained Go binary** (`./bin/cartograph`) with an embedded Vite/TypeScript/Three.js frontend — zero external databases, zero auth layers, zero telemetry phoning home.
 
+![Cartograph 3D Nocturnal Circuit City Overview](assets/city-overview.png)
+*Cartograph dogfooding its own Go + C + TypeScript repository (16 districts, 557 symbols, 743 call/import conduits) with live WebSocket pulse streams, thermal bloom, and 60-second timeline scrubbing.*
+
+---
+
+## Visual Tour
+
+### Call-Graph Inspection & Neovim Jump
+Click any monolith (or press `Cmd/Ctrl + K` to fly directly to a symbol) to illuminate its **direct callers in Acid Cyan**, **direct callees in Oxidized Amber**, live GPU Bezier signal comets, and full static + runtime telemetry in the inspector rail.
+
+![Symbol Inspector and Caller/Callee Call Graph](assets/inspector-callgraph.png)
+
+### Real `go test ./...` Live Execution Trace (`GO-TRACE`)
+Running `cartograph run --repo . -- go test ./...` executes your Go test suite with automatic CPU pprof + call-graph propagation and replays the captured execution cascade across the 3D AST city — illuminating only the tested Go districts (`AST`, `TELEMETRY`, `TUI`, `SERVER`, `GRAPH`) while untouched C/TypeScript districts remain authentically cold.
+
+![Live Go Test Execution Trace in WebGL2](assets/gotrace-live.png)
+
+### Bubbletea Terminal Cockpit
+Stay in the terminal with a Lipgloss cockpit synced over WebSocket to the 3D viewport: fuzzy-filter symbols (`/`), sort by live heat or complexity (`s`), inspect live sparklines and callers/callees, fly the 3D camera (`f`), scrub the 60s ring buffer (`Space`, `[` / `]`), or jump straight to Neovim (`Enter`).
+
+![Cartograph Bubbletea TUI Cockpit](assets/tui-cockpit.png)
+
 ---
 
 ## Mental Model

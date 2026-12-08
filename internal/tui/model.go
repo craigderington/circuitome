@@ -839,7 +839,7 @@ func (m Model) renderLeftPane(outerW, outerH int) string {
 	}
 
 	rows := make([]string, 0, listHeight+2)
-	rows = append(rows, truncateStr(header, innerW))
+	rows = append(rows, header)
 	rows = append(rows, searchLine)
 
 	if len(m.filtered) == 0 {
@@ -876,9 +876,8 @@ func (m Model) renderSymbolRow(node graph.SymbolNode, selected bool, width int) 
 
 	raw := fmt.Sprintf("%s %-*s %s %s", dot, nameWidth, name, m.st.coldInk.Render(kindTag), m.st.muted.Render(callsStr))
 	if selected {
-		prefix := m.st.cyan.Render("▸")
-		plain := fmt.Sprintf("%s %-*s %s %s", prefix, maxInt(1, nameWidth-1), truncateStr(node.Name, maxInt(1, nameWidth-1)), kindTag, callsStr)
-		return m.st.selectedRow.Width(width).Render(truncateStr(plain, width))
+		plain := fmt.Sprintf("▸ %-*s %s %s", nameWidth, name, kindTag, callsStr)
+		return m.st.selectedRow.Width(width).MaxHeight(1).Render(truncateStr(plain, width))
 	}
 	return raw
 }

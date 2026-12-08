@@ -288,6 +288,8 @@ func runInteractive(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Suppress stderr log lines from NvimBridge while Bubbletea owns the terminal.
+	srv.Nvim().SetLogger(func(string, ...any) {})
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
