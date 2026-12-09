@@ -11,7 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 const maxSparklineFrames = 32
@@ -41,7 +41,7 @@ type WSEnvelopeMsg struct {
 // WSClosedMsg signals that the WebSocket event stream has closed.
 type WSClosedMsg struct{}
 
-// Palette constants matching Cartograph's "Nocturnal Rotoscope Circuit" theme.
+// Palette constants matching Circuitome's "Nocturnal Rotoscope Circuit" theme.
 const (
 	colorObsidian = lipgloss.Color("#07090F")
 	colorSlate    = lipgloss.Color("#101624")
@@ -138,7 +138,7 @@ func defaultStyles() styles {
 	}
 }
 
-// Model implements tea.Model for Cartograph's terminal cockpit.
+// Model implements tea.Model for Circuitome's terminal cockpit.
 type Model struct {
 	sender      ControlSender
 	events      <-chan graph.WSEnvelope
@@ -717,7 +717,7 @@ func (m Model) CurrentTimestampMs() int64 {
 	return m.currentTimestampMs
 }
 
-// View renders the nocturnal Cartograph TUI cockpit.
+// View renders the nocturnal Circuitome TUI cockpit.
 func (m Model) View() string {
 	w := m.width
 	h := m.height
@@ -754,7 +754,7 @@ func (m Model) View() string {
 }
 
 func (m Model) renderTopBar(width int) string {
-	repoName := "cartograph"
+	repoName := "circuitome"
 	if m.topology.RepoRoot != "" {
 		base := filepath.Base(m.topology.RepoRoot)
 		if base != "" && base != "." && base != string(filepath.Separator) {

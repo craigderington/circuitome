@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 // TopologySource returns the latest static codebase topology snapshot so

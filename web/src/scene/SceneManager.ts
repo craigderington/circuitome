@@ -40,7 +40,7 @@ export interface SceneManagerCallbacks {
   onNotice?: (message: string) => void;
 }
 
-export interface CartographDebugHandle {
+export interface CircuitomeDebugHandle {
   readonly fps: number;
   readonly nodeCount: number;
   readonly edgeCount: number;
@@ -58,7 +58,7 @@ export interface CartographDebugHandle {
 
 declare global {
   interface Window {
-    __CARTOGRAPH_DEBUG__?: CartographDebugHandle;
+    __CIRCUITOME_DEBUG__?: CircuitomeDebugHandle;
   }
 }
 
@@ -339,7 +339,7 @@ export class SceneManager {
       const dataUrl = this.renderer.domElement.toDataURL('image/png');
       const link = document.createElement('a');
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      link.download = `cartograph-${stamp}.png`;
+      link.download = `circuitome-${stamp}.png`;
       link.href = dataUrl;
       document.body.appendChild(link);
       link.click();
@@ -492,7 +492,7 @@ export class SceneManager {
 
   private installDebugHook(): void {
     const self = this;
-    window.__CARTOGRAPH_DEBUG__ = {
+    window.__CIRCUITOME_DEBUG__ = {
       get fps() {
         return self.currentFps;
       },

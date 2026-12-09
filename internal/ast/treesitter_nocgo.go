@@ -46,3 +46,39 @@ func (a *TSAnalyzer) Extensions() []string {
 func (a *TSAnalyzer) ParseFile(filePath string, src []byte) (*FileSymbols, error) {
 	return nil, ErrCGODisabled
 }
+
+// PythonAnalyzer is a !cgo stub for the Python Tree-sitter analyzer.
+type PythonAnalyzer struct{}
+
+// NewPythonAnalyzer returns a stub Python analyzer in !cgo builds.
+func NewPythonAnalyzer() *PythonAnalyzer {
+	return &PythonAnalyzer{}
+}
+
+// Extensions returns the file extensions associated with Python source files.
+func (a *PythonAnalyzer) Extensions() []string {
+	return []string{".py"}
+}
+
+// ParseFile returns ErrCGODisabled in !cgo builds.
+func (a *PythonAnalyzer) ParseFile(filePath string, src []byte) (*FileSymbols, error) {
+	return nil, ErrCGODisabled
+}
+
+// RustAnalyzer is a !cgo stub for the Rust Tree-sitter analyzer.
+type RustAnalyzer struct{}
+
+// NewRustAnalyzer returns a stub Rust analyzer in !cgo builds.
+func NewRustAnalyzer() *RustAnalyzer {
+	return &RustAnalyzer{}
+}
+
+// Extensions returns the file extensions associated with Rust source files.
+func (a *RustAnalyzer) Extensions() []string {
+	return []string{".rs"}
+}
+
+// ParseFile returns ErrCGODisabled in !cgo builds.
+func (a *RustAnalyzer) ParseFile(filePath string, src []byte) (*FileSymbols, error) {
+	return nil, ErrCGODisabled
+}

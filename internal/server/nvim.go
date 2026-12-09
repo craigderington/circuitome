@@ -131,7 +131,7 @@ func (b *NvimBridge) Jump(relOrAbsFile string, line int) (JumpResult, error) {
 	b.mu.RUnlock()
 
 	if sock == "" {
-		logger("cartograph: jump intent %s:%d (no active nvim socket)", relPath, line)
+		logger("circuitome: jump intent %s:%d (no active nvim socket)", relPath, line)
 		return JumpResult{
 			OK:      true,
 			Jumped:  false,
@@ -142,7 +142,7 @@ func (b *NvimBridge) Jump(relOrAbsFile string, line int) (JumpResult, error) {
 	}
 
 	if _, err := os.Stat(sock); err != nil {
-		logger("cartograph: jump intent %s:%d (nvim socket unavailable: %s)", relPath, line, sock)
+		logger("circuitome: jump intent %s:%d (nvim socket unavailable: %s)", relPath, line, sock)
 		return JumpResult{
 			OK:      true,
 			Jumped:  false,

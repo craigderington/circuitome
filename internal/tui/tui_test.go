@@ -15,7 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/gorilla/websocket"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 type recordingSender struct {
@@ -50,7 +50,7 @@ func (r *recordingSender) last() (graph.ControlMessage, bool) {
 func testTopology() graph.TopologySnapshot {
 	return graph.TopologySnapshot{
 		SchemaVersion: graph.SchemaVersion,
-		RepoRoot:      "/workspace/cartograph",
+		RepoRoot:      "/workspace/circuitome",
 		Revision:      3,
 		Districts: []graph.District{
 			{ID: "internal/server", Name: "server", Path: "internal/server"},
@@ -380,7 +380,7 @@ func TestViewRenderingAcrossTerminalSizes(t *testing.T) {
 			t.Fatalf("View() empty for size %dx%d", sz[0], sz[1])
 		}
 		if sz[0] >= 80 {
-			for _, needle := range []string{"cartograph", "DEMO", "BetaWorker", "CALLERS", "CALLEES", "Activity"} {
+			for _, needle := range []string{"circuitome", "DEMO", "BetaWorker", "CALLERS", "CALLEES", "Activity"} {
 				if !strings.Contains(out, needle) {
 					t.Errorf("expected View(%dx%d) to contain %q", sz[0], sz[1], needle)
 				}

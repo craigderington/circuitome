@@ -9,11 +9,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// Run connects to the local Cartograph WebSocket hub and runs the interactive Bubbletea TUI.
+// Run connects to the local Circuitome WebSocket hub and runs the interactive Bubbletea TUI.
 func Run(ctx context.Context, wsURL string, webURL string) error {
 	client, err := DialWS(ctx, wsURL)
 	if err != nil {
-		return fmt.Errorf("connect to cartograph server: %w", err)
+		return fmt.Errorf("connect to circuitome server: %w", err)
 	}
 	defer func() {
 		_ = client.Close()

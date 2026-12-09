@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 const defaultDemoHz = 20

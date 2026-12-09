@@ -15,15 +15,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cartograph/cartograph/internal/ast"
-	"github.com/cartograph/cartograph/internal/server"
-	"github.com/cartograph/cartograph/internal/telemetry"
-	"github.com/cartograph/cartograph/internal/tui"
-	"github.com/cartograph/cartograph/pkg/graph"
-	"github.com/cartograph/cartograph/web"
+	"github.com/circuitome/circuitome/internal/ast"
+	"github.com/circuitome/circuitome/internal/server"
+	"github.com/circuitome/circuitome/internal/telemetry"
+	"github.com/circuitome/circuitome/internal/tui"
+	"github.com/circuitome/circuitome/pkg/graph"
+	"github.com/circuitome/circuitome/web"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -36,7 +36,7 @@ func main() {
 
 	switch os.Args[1] {
 	case "version", "--version", "-v":
-		fmt.Printf("cartograph %s\n", version)
+		fmt.Printf("circuitome %s\n", version)
 	case "help", "--help", "-h":
 		printUsage()
 	case "analyze":
@@ -59,6 +59,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "run error: %v\n", err)
 			os.Exit(1)
 		}
+	case "ebpf":
+		if err := runEBPFCommand(os.Args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "ebpf error: %v\n", err)
+			os.Exit(1)
+		}
 	default:
 		if strings.HasPrefix(os.Args[1], "-") {
 			if err := runInteractive(os.Args[1:]); err != nil {
@@ -74,25 +79,28 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`cartograph — Living Codebase Cartography
+	fmt.Println(`circuitome — The Living Connectome of Your Codebase
 
 Usage:
-  cartograph [--repo .] [--port 7777] [--demo] [--nvim-socket <sock>]
+  circuitome [--repo .] [--port 7777] [--demo] [--nvim-socket <sock>]
       Start local server + Bubbletea TUI cockpit in-process
 
-  cartograph analyze [path] [--json]
-      Analyze repository into deterministic 3D circuit-city topology
+  circuitome analyze [path] [--json]
+      Analyze Go, C, TypeScript, Python, and Rust code into a deterministic 3D city topology
 
-  cartograph serve [--repo .] [--port 7777] [--demo] [--seed 42] [--otlp-addr :4318] [--nvim-socket <sock>] [--no-watch]
+  circuitome serve [--repo .] [--port 7777] [--demo] [--seed 42] [--otlp-addr :4318] [--ebpf-binary <path>] [--nvim-socket <sock>] [--no-watch]
       Serve embedded WebGL2 3D viewport, HTTP API, and WebSocket telemetry hub
 
-  cartograph tui [--host 127.0.0.1] [--port 7777]
-      Attach Bubbletea TUI cockpit to a running Cartograph server
+  circuitome tui [--host 127.0.0.1] [--port 7777]
+      Attach Bubbletea TUI cockpit to a running Circuitome server
 
-  cartograph run [--repo .] [--port 7777] [--nvim-socket <sock>] -- <cmd...>
+  circuitome run [--repo .] [--port 7777] [--loop=true] [--nvim-socket <sock>] -- <cmd...>
       Execute a Go command/test suite and stream profiled runtime pulses to the 3D city
 
-  cartograph version
+  circuitome ebpf --binary <path> [--pid <pid>] [--max-probes 128] [--hz 20] [--dry-run] [--repo .] [--port 7777]
+      Attach Linux eBPF uprobes to an ELF binary (Go/C/Rust) and stream live call pulses
+
+  circuitome version
       Print version information`)
 }
 
@@ -133,21 +141,24 @@ func runAnalyze(args []string) error {
 		return enc.Encode(snap)
 	}
 
-	fmt.Printf("Cartograph analyzed %s: %d districts, %d nodes, %d edges\n",
+	fmt.Printf("Circuitome analyzed %s: %d districts, %d nodes, %d edges\n",
 		snap.RepoRoot, len(snap.Districts), len(snap.Nodes), len(snap.Edges))
 	return nil
 }
 
 type serveOptions struct {
-	repo       string
-	host       string
-	port       int
-	demo       bool
-	seed       int64
-	hz         int
-	otlpAddr   string
-	nvimSocket string
-	noWatch    bool
+	repo          string
+	host          string
+	port          int
+	demo          bool
+	seed          int64
+	hz            int
+	otlpAddr      string
+	ebpfBinary    string
+	ebpfPID       int
+	ebpfMaxProbes int
+	nvimSocket    string
+	noWatch       bool
 }
 
 func bindServeFlags(fs *flag.FlagSet, opts *serveOptions) {
@@ -156,10 +167,26 @@ func bindServeFlags(fs *flag.FlagSet, opts *serveOptions) {
 	fs.IntVar(&opts.port, "port", 7777, "HTTP/WebSocket server port")
 	fs.BoolVar(&opts.demo, "demo", false, "enable synthetic telemetry demo driver")
 	fs.Int64Var(&opts.seed, "seed", 42, "deterministic seed for --demo driver")
-	fs.IntVar(&opts.hz, "hz", 20, "telemetry pulse frequency in Hz for --demo driver")
+	fs.IntVar(&opts.hz, "hz", 20, "telemetry pulse frequency in Hz for --demo / eBPF")
 	fs.StringVar(&opts.otlpAddr, "otlp-addr", ":4318", "OTLP HTTP JSON ingest listen address (empty to disable)")
+	fs.StringVar(&opts.ebpfBinary, "ebpf-binary", "", "attach Linux eBPF uprobes to target ELF executable")
+	fs.IntVar(&opts.ebpfPID, "ebpf-pid", 0, "optional PID filter for eBPF uprobes (0 = all processes)")
+	fs.IntVar(&opts.ebpfMaxProbes, "ebpf-max-probes", telemetry.DefaultEBPFMaxProbes, "maximum ELF symbols to attach uprobes to")
 	fs.StringVar(&opts.nvimSocket, "nvim-socket", "", "Neovim RPC socket path (defaults to $NVIM)")
 	fs.BoolVar(&opts.noWatch, "no-watch", false, "disable fsnotify file watcher")
+}
+
+func collectorModeForOptions(opts serveOptions) string {
+	switch {
+	case opts.ebpfBinary != "":
+		return "EBPF"
+	case opts.demo:
+		return "DEMO"
+	case opts.otlpAddr != "":
+		return "OTLP"
+	default:
+		return "LIVE"
+	}
 }
 
 func buildServer(opts serveOptions, collectorMode string) (*server.Server, *telemetry.RingBuffer, string, error) {
@@ -197,6 +224,21 @@ func buildServer(opts serveOptions, collectorMode string) (*server.Server, *tele
 }
 
 func startCollectors(ctx context.Context, srv *server.Server, opts serveOptions) {
+	if opts.ebpfBinary != "" {
+		collector := telemetry.NewEBPFCollectorWithOptions(telemetry.EBPFOptions{
+			BinaryPath: opts.ebpfBinary,
+			PID:        opts.ebpfPID,
+			Hz:         opts.hz,
+			MaxProbes:  opts.ebpfMaxProbes,
+		}, srv.Topology)
+		go func() {
+			if err := collector.Start(ctx, srv.PublishPulse); err != nil && !errors.Is(err, context.Canceled) {
+				fmt.Fprintf(os.Stderr, "ebpf collector (%s): %v\n", opts.ebpfBinary, err)
+			}
+		}()
+		return
+	}
+
 	if opts.demo {
 		driver := telemetry.NewDemoDriver(srv.Topology, opts.seed, opts.hz)
 		go func() {
@@ -225,13 +267,7 @@ func runServe(args []string) error {
 		return err
 	}
 
-	mode := "LIVE"
-	if opts.demo {
-		mode = "DEMO"
-	} else if opts.otlpAddr != "" {
-		mode = "OTLP"
-	}
-
+	mode := collectorModeForOptions(opts)
 	srv, _, absRepo, err := buildServer(opts, mode)
 	if err != nil {
 		return err
@@ -243,20 +279,116 @@ func runServe(args []string) error {
 	startCollectors(ctx, srv, opts)
 
 	snap := srv.Topology()
-	fmt.Printf("Cartograph %s [%s] — %s (%d districts, %d nodes, %d edges)\n",
+	fmt.Printf("Circuitome %s [%s] — %s (%d districts, %d nodes, %d edges)\n",
 		version, mode, absRepo, len(snap.Districts), len(snap.Nodes), len(snap.Edges))
 	fmt.Printf("3D Viewport: http://%s:%d\n", opts.host, opts.port)
-	if !opts.demo && opts.otlpAddr != "" {
+	if mode == "OTLP" && opts.otlpAddr != "" {
 		fmt.Printf("OTLP Ingest: http://127.0.0.1%s/v1/traces\n", opts.otlpAddr)
+	}
+	if mode == "EBPF" {
+		fmt.Printf("eBPF Target: %s (pid=%d, maxProbes=%d)\n", opts.ebpfBinary, opts.ebpfPID, opts.ebpfMaxProbes)
 	}
 
 	return srv.Start(ctx)
 }
 
+func runEBPFCommand(args []string) error {
+	var opts serveOptions
+	fs := flag.NewFlagSet("ebpf", flag.ContinueOnError)
+	bindServeFlags(fs, &opts)
+	binaryFlag := fs.String("binary", "", "path to target ELF executable (Go, C, or Rust)")
+	pidFlag := fs.Int("pid", 0, "optional PID to restrict uprobes to (0 = all processes)")
+	maxProbesFlag := fs.Int("max-probes", telemetry.DefaultEBPFMaxProbes, "maximum ELF symbols to attach uprobes to")
+	dryRun := fs.Bool("dry-run", false, "resolve ELF symbols against topology and print probe plan without attaching")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	binPath := *binaryFlag
+	if binPath == "" {
+		binPath = opts.ebpfBinary
+	}
+	if binPath == "" && fs.NArg() > 0 {
+		binPath = fs.Arg(0)
+	}
+	if binPath == "" {
+		return errors.New("missing --binary <path> (example: circuitome ebpf --binary ./bin/myapp --repo .)")
+	}
+	absBin, err := filepath.Abs(binPath)
+	if err != nil {
+		return fmt.Errorf("resolve binary: %w", err)
+	}
+
+	pid := *pidFlag
+	if pid == 0 {
+		pid = opts.ebpfPID
+	}
+	maxProbes := *maxProbesFlag
+	if maxProbes <= 0 {
+		maxProbes = opts.ebpfMaxProbes
+	}
+
+	srv, _, absRepo, err := buildServer(opts, "EBPF")
+	if err != nil {
+		return err
+	}
+
+	collector := telemetry.NewEBPFCollectorWithOptions(telemetry.EBPFOptions{
+		BinaryPath: absBin,
+		PID:        pid,
+		Hz:         opts.hz,
+		MaxProbes:  maxProbes,
+	}, srv.Topology)
+
+	probes, err := collector.ResolveProbes()
+	if err != nil {
+		return fmt.Errorf("resolve ELF symbols from %s: %w", absBin, err)
+	}
+
+	snap := srv.Topology()
+	fmt.Printf("Circuitome %s [EBPF] — %s (%d districts, %d nodes, %d edges)\n",
+		version, absRepo, len(snap.Districts), len(snap.Nodes), len(snap.Edges))
+	fmt.Printf("Matched %d ELF uprobe targets in %s\n", len(probes), absBin)
+
+	if *dryRun {
+		limit := len(probes)
+		if limit > 20 {
+			limit = 20
+		}
+		for i := 0; i < limit; i++ {
+			p := probes[i]
+			fmt.Printf("  [%03d] 0x%x  %-48s -> %s\n", i, p.Address, p.ELFSymbol, p.NodeID)
+		}
+		if len(probes) > limit {
+			fmt.Printf("  ... and %d more symbols\n", len(probes)-limit)
+		}
+		return nil
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	srvErr := make(chan error, 1)
+	go func() {
+		srvErr <- srv.Start(ctx)
+	}()
+
+	addr := fmt.Sprintf("%s:%d", opts.host, opts.port)
+	if err := waitForPort(ctx, addr, 3*time.Second); err != nil {
+		return fmt.Errorf("server failed to start on %s: %w", addr, err)
+	}
+	fmt.Printf("3D Viewport: http://%s\n", addr)
+
+	ebpfErr := collector.Start(ctx, srv.PublishPulse)
+	stop()
+	<-srvErr
+	return ebpfErr
+}
+
 func runTUI(args []string) error {
 	fs := flag.NewFlagSet("tui", flag.ContinueOnError)
-	host := fs.String("host", "127.0.0.1", "Cartograph server host")
-	port := fs.Int("port", 7777, "Cartograph server port")
+	host := fs.String("host", "127.0.0.1", "Circuitome server host")
+	port := fs.Int("port", 7777, "Circuitome server port")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -271,19 +403,13 @@ func runTUI(args []string) error {
 
 func runInteractive(args []string) error {
 	var opts serveOptions
-	fs := flag.NewFlagSet("cartograph", flag.ContinueOnError)
+	fs := flag.NewFlagSet("circuitome", flag.ContinueOnError)
 	bindServeFlags(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	mode := "LIVE"
-	if opts.demo {
-		mode = "DEMO"
-	} else if opts.otlpAddr != "" {
-		mode = "OTLP"
-	}
-
+	mode := collectorModeForOptions(opts)
 	srv, _, _, err := buildServer(opts, mode)
 	if err != nil {
 		return err
@@ -347,7 +473,7 @@ func runTraceCommand(args []string) error {
 		cmdArgs = fs.Args()
 	}
 	if len(cmdArgs) == 0 {
-		return errors.New("missing command after `--` (example: cartograph run -- go test ./...)")
+		return errors.New("missing command after `--` (example: circuitome run -- go test ./...)")
 	}
 
 	srv, _, absRepo, err := buildServer(opts, "GO-TRACE")
@@ -368,7 +494,7 @@ func runTraceCommand(args []string) error {
 		return fmt.Errorf("server failed to start on %s: %w", addr, err)
 	}
 
-	fmt.Printf("Cartograph [GO-TRACE] viewport: http://%s\n", addr)
+	fmt.Printf("Circuitome [GO-TRACE] viewport: http://%s\n", addr)
 	fmt.Printf("Running: %s\n", strings.Join(cmdArgs, " "))
 
 	var (
@@ -446,7 +572,6 @@ func replayCapturedFrames(ctx context.Context, srv *server.Server, frames []grap
 			idx++
 			if idx >= len(frames) {
 				idx = 0
-				// Brief cool-down so each test cascade reads distinctly.
 				timer := time.NewTimer(cyclePause)
 				select {
 				case <-ctx.Done():

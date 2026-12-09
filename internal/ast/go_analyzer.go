@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 // GoAnalyzer parses Go source files using the Go standard library (zero CGO).

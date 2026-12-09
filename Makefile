@@ -1,6 +1,6 @@
 .PHONY: build web-build test test-race lint dev clean
 
-BINARY := bin/cartograph
+BINARY := bin/circuitome
 
 all: build
 
@@ -12,7 +12,7 @@ web-build: web-install
 
 build: web-build
 	@mkdir -p bin
-	go build -o $(BINARY) ./cmd/cartograph
+	go build -o $(BINARY) ./cmd/circuitome
 
 test:
 	go test ./...

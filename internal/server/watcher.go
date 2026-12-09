@@ -20,6 +20,10 @@ var skippedDirs = map[string]struct{}{
 	"dist":         {},
 	"bin":          {},
 	"vendor":       {},
+	"target":       {},
+	"__pycache__":  {},
+	".venv":        {},
+	"venv":         {},
 }
 
 var watchedExtensions = map[string]struct{}{
@@ -28,6 +32,8 @@ var watchedExtensions = map[string]struct{}{
 	".h":   {},
 	".ts":  {},
 	".tsx": {},
+	".py":  {},
+	".rs":  {},
 }
 
 // Watcher monitors source files in a repository and invokes a debounced callback on change.

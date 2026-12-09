@@ -17,7 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 type memHistory struct {
@@ -207,7 +207,7 @@ func TestServer_HTTPAPIsAndStaticSPA(t *testing.T) {
 
 	hist := &memHistory{}
 	staticFS := fstest.MapFS{
-		"index.html": {Data: []byte("<html>cartograph-spa</html>")},
+		"index.html": {Data: []byte("<html>circuitome-spa</html>")},
 		"app.js":     {Data: []byte("console.log('ok')")},
 	}
 
@@ -319,7 +319,7 @@ func TestServer_HTTPAPIsAndStaticSPA(t *testing.T) {
 	defer spaResp.Body.Close()
 	var spaBody bytes.Buffer
 	_, _ = spaBody.ReadFrom(spaResp.Body)
-	if spaResp.StatusCode != http.StatusOK || !strings.Contains(spaBody.String(), "cartograph-spa") {
+	if spaResp.StatusCode != http.StatusOK || !strings.Contains(spaBody.String(), "circuitome-spa") {
 		t.Fatalf("expected SPA fallback index.html, got status=%d body=%q", spaResp.StatusCode, spaBody.String())
 	}
 }

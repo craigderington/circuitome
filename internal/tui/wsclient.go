@@ -10,16 +10,16 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
-// ControlSender dispatches TUI control messages to the Cartograph hub.
+// ControlSender dispatches TUI control messages to the Circuitome hub.
 type ControlSender interface {
 	SendControl(msg graph.ControlMessage) error
 	Close() error
 }
 
-// WSClient connects to the Cartograph /ws endpoint as a TUI client.
+// WSClient connects to the Circuitome /ws endpoint as a TUI client.
 type WSClient struct {
 	conn   *websocket.Conn
 	events chan graph.WSEnvelope

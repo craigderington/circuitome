@@ -4,7 +4,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 // DefaultRingCapacity stores 60 seconds of telemetry snapshots at 20 Hz.

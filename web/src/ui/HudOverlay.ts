@@ -164,7 +164,7 @@ export class HudOverlay {
     this.wsDot = document.createElement('span');
     this.wsDot.className = 'status-dot';
     const brandText = document.createElement('span');
-    brandText.textContent = 'CARTOGRAPH';
+    brandText.textContent = 'CIRCUITOME';
     brand.append(this.wsDot, brandText);
 
     this.repoEl = document.createElement('span');

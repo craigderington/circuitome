@@ -89,7 +89,7 @@ export class CityBuilder {
 
   constructor() {
     this.root = new THREE.Group();
-    this.root.name = 'CartographCityRoot';
+    this.root.name = 'CircuitomeCityRoot';
 
     this.groundMaterial = createGroundMaterial();
     const groundGeo = new THREE.PlaneGeometry(2400, 2400, 1, 1);

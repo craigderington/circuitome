@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 // LanguageAnalyzer extracts raw symbols, imports, and call sites from a single source file.
@@ -22,12 +22,20 @@ type LanguageAnalyzer interface {
 
 // FileSymbols holds all static symbols and import declarations parsed from one file.
 type FileSymbols struct {
-	Path      string
-	Lang      string
-	Package   string
-	LineCount int
-	Symbols   []RawSymbol
-	Imports   []RawImport
+	Path       string
+	Lang       string
+	Package    string
+	LineCount  int
+	Symbols    []RawSymbol
+	Imports    []RawImport
+	Implements []RawImplements
+}
+
+// RawImplements records an explicit trait, interface, or base-class implementation relationship.
+type RawImplements struct {
+	StructName string
+	TraitName  string
+	Line       int
 }
 
 // RawSymbol represents an unresolved symbol declaration extracted by a language analyzer.
@@ -56,10 +64,11 @@ type RawCall struct {
 
 // RawImport represents an import or #include declaration in a source file.
 type RawImport struct {
-	Alias string
-	Path  string
-	Names []string
-	Line  int
+	Alias       string
+	Path        string
+	Names       []string
+	NameAliases map[string]string // optional original symbol name -> local alias
+	Line        int
 }
 
 var skippedDirs = map[string]struct{}{
@@ -68,6 +77,10 @@ var skippedDirs = map[string]struct{}{
 	"dist":         {},
 	"bin":          {},
 	"vendor":       {},
+	"__pycache__":  {},
+	".venv":        {},
+	"venv":         {},
+	"target":       {},
 }
 
 // Engine coordinates multi-language static analysis, call-graph resolution, and spatial layout.
@@ -95,7 +108,7 @@ func NewEngine(analyzers ...LanguageAnalyzer) *Engine {
 	return e
 }
 
-// DefaultEngine creates an Engine with Go and (when CGO is enabled) C and TypeScript analyzers.
+// DefaultEngine creates an Engine with Go and (when CGO is enabled) C, TypeScript, Python, and Rust analyzers.
 func DefaultEngine() *Engine {
 	analyzers := []LanguageAnalyzer{NewGoAnalyzer()}
 	analyzers = append(analyzers, defaultExtraAnalyzers()...)
@@ -230,6 +243,14 @@ type resolvedImports struct {
 	tsFiles           []string
 	tsNamedToNode     map[string]string
 	cFiles            []string
+	pyFiles           []string
+	pyAliasToFile     map[string]string
+	pyNamedToNode     map[string]string
+	pyAliasToOrig     map[string]string
+	rsFiles           []string
+	rsAliasToFile     map[string]string
+	rsNamedToNode     map[string]string
+	rsAliasToOrig     map[string]string
 }
 
 func buildTopology(
@@ -519,6 +540,115 @@ func buildTopology(
 		return header, impl
 	}
 
+	// Helper to resolve Python module import path to a .py file in this repo.
+	resolvePythonImportFile := func(srcDir, impPath string) string {
+		if impPath == "" {
+			return ""
+		}
+		var candidates []string
+		if strings.HasPrefix(impPath, ".") {
+			dots := 0
+			for dots < len(impPath) && impPath[dots] == '.' {
+				dots++
+			}
+			base := srcDir
+			for i := 1; i < dots; i++ {
+				if base == "." || base == "" {
+					base = "."
+					break
+				}
+				base = path.Dir(base)
+			}
+			rest := strings.ReplaceAll(impPath[dots:], ".", "/")
+			if rest == "" {
+				candidates = append(candidates, path.Clean(path.Join(base, "__init__.py")))
+			} else {
+				joined := path.Clean(path.Join(base, rest))
+				candidates = append(candidates,
+					joined+".py",
+					path.Join(joined, "__init__.py"),
+				)
+			}
+		} else {
+			rel := strings.ReplaceAll(impPath, ".", "/")
+			if srcDir != "." && srcDir != "" {
+				joined := path.Clean(path.Join(srcDir, rel))
+				candidates = append(candidates,
+					joined+".py",
+					path.Join(joined, "__init__.py"),
+				)
+			}
+			cleanRel := path.Clean(rel)
+			candidates = append(candidates,
+				cleanRel+".py",
+				path.Join(cleanRel, "__init__.py"),
+				path.Join("src", cleanRel)+".py",
+				path.Join("src", cleanRel, "__init__.py"),
+			)
+		}
+		for _, c := range candidates {
+			if _, ok := fileSet[c]; ok {
+				return c
+			}
+		}
+		return ""
+	}
+
+	// Helper to resolve Rust `mod` or `use` module path to a .rs file in this repo.
+	resolveRustImportFile := func(srcDir, impPath string) string {
+		if impPath == "" {
+			return ""
+		}
+		raw := strings.TrimSpace(impPath)
+		var bases []string
+		switch {
+		case raw == "crate":
+			bases = []string{"src", "."}
+			raw = ""
+		case strings.HasPrefix(raw, "crate::"):
+			raw = strings.TrimPrefix(raw, "crate::")
+			bases = []string{"src", ".", srcDir}
+		case strings.HasPrefix(raw, "self::"):
+			raw = strings.TrimPrefix(raw, "self::")
+			bases = []string{srcDir}
+		case strings.HasPrefix(raw, "super::"):
+			base := srcDir
+			for strings.HasPrefix(raw, "super::") {
+				raw = strings.TrimPrefix(raw, "super::")
+				if base != "." && base != "" {
+					base = path.Dir(base)
+				}
+			}
+			bases = []string{base}
+		default:
+			bases = []string{srcDir, "src", "."}
+		}
+
+		rel := strings.ReplaceAll(raw, "::", "/")
+		var candidates []string
+		for _, base := range bases {
+			if rel == "" {
+				candidates = append(candidates,
+					path.Clean(path.Join(base, "lib.rs")),
+					path.Clean(path.Join(base, "main.rs")),
+					path.Clean(path.Join(base, "mod.rs")),
+				)
+				continue
+			}
+			joined := path.Clean(path.Join(base, rel))
+			candidates = append(candidates,
+				joined+".rs",
+				path.Join(joined, "mod.rs"),
+			)
+		}
+		for _, c := range candidates {
+			if _, ok := fileSet[c]; ok {
+				return c
+			}
+		}
+		return ""
+	}
+
 	// Pre-resolve imports per file for fast call resolution and import edge generation.
 	fileImports := make(map[string]resolvedImports, len(files))
 
@@ -527,6 +657,12 @@ func buildTopology(
 		ri := resolvedImports{
 			goAliasToDistrict: make(map[string]string),
 			tsNamedToNode:     make(map[string]string),
+			pyAliasToFile:     make(map[string]string),
+			pyNamedToNode:     make(map[string]string),
+			pyAliasToOrig:     make(map[string]string),
+			rsAliasToFile:     make(map[string]string),
+			rsNamedToNode:     make(map[string]string),
+			rsAliasToOrig:     make(map[string]string),
 		}
 		anchorID := ""
 		if ids := byFile[f.Path]; len(ids) > 0 {
@@ -586,6 +722,123 @@ func buildTopology(
 				if impl != "" {
 					ri.cFiles = append(ri.cFiles, impl)
 				}
+			case "python":
+				targetFile := resolvePythonImportFile(srcDir, imp.Path)
+				if targetFile != "" {
+					ri.pyFiles = appendUniqueString(ri.pyFiles, targetFile)
+					if len(imp.Names) == 0 {
+						if imp.Alias != "" {
+							ri.pyAliasToFile[imp.Alias] = targetFile
+						}
+						if imp.Path != "" && imp.Path != imp.Alias {
+							ri.pyAliasToFile[imp.Path] = targetFile
+						}
+						if anchorID != "" && targetFile != f.Path {
+							if targetIDs := byFile[targetFile]; len(targetIDs) > 0 {
+								addEdge(anchorID, targetIDs[0], graph.EdgeImport)
+							}
+						}
+					}
+				}
+				if len(imp.Names) > 0 {
+					linkedAny := false
+					for _, name := range imp.Names {
+						localName := name
+						if al, ok := imp.NameAliases[name]; ok && al != "" {
+							localName = al
+						}
+						if targetFile != "" {
+							if ids := byFileAndName[targetFile][name]; len(ids) > 0 {
+								ri.pyNamedToNode[localName] = ids[0]
+								if localName != name {
+									ri.pyAliasToOrig[localName] = name
+								}
+								linkedAny = true
+								if anchorID != "" && targetFile != f.Path {
+									addEdge(anchorID, ids[0], graph.EdgeImport)
+								}
+								continue
+							}
+						}
+						// Handle `from . import router` or `from pkg import router` (submodule import).
+						subPath := imp.Path + "." + name
+						if strings.HasSuffix(imp.Path, ".") {
+							subPath = imp.Path + name
+						}
+						if subFile := resolvePythonImportFile(srcDir, subPath); subFile != "" {
+							ri.pyFiles = appendUniqueString(ri.pyFiles, subFile)
+							ri.pyAliasToFile[localName] = subFile
+							linkedAny = true
+							if anchorID != "" && subFile != f.Path {
+								if targetIDs := byFile[subFile]; len(targetIDs) > 0 {
+									addEdge(anchorID, targetIDs[0], graph.EdgeImport)
+								}
+							}
+						}
+					}
+					if !linkedAny && targetFile != "" && anchorID != "" && targetFile != f.Path {
+						if targetIDs := byFile[targetFile]; len(targetIDs) > 0 {
+							addEdge(anchorID, targetIDs[0], graph.EdgeImport)
+						}
+					}
+				}
+			case "rust":
+				targetFile := resolveRustImportFile(srcDir, imp.Path)
+				if targetFile != "" {
+					ri.rsFiles = appendUniqueString(ri.rsFiles, targetFile)
+					if len(imp.Names) == 0 {
+						if imp.Alias != "" {
+							ri.rsAliasToFile[imp.Alias] = targetFile
+						}
+						if anchorID != "" && targetFile != f.Path {
+							if targetIDs := byFile[targetFile]; len(targetIDs) > 0 {
+								addEdge(anchorID, targetIDs[0], graph.EdgeImport)
+							}
+						}
+					}
+				}
+				if len(imp.Names) > 0 {
+					linkedAny := false
+					for _, name := range imp.Names {
+						localName := name
+						if al, ok := imp.NameAliases[name]; ok && al != "" {
+							localName = al
+						}
+						if targetFile != "" {
+							if ids := byFileAndName[targetFile][name]; len(ids) > 0 {
+								ri.rsNamedToNode[localName] = ids[0]
+								if localName != name {
+									ri.rsAliasToOrig[localName] = name
+								}
+								linkedAny = true
+								if anchorID != "" && targetFile != f.Path {
+									addEdge(anchorID, ids[0], graph.EdgeImport)
+								}
+								continue
+							}
+						}
+						// Handle `use crate::router;` where `router` is a submodule file.
+						subPath := name
+						if imp.Path != "" {
+							subPath = imp.Path + "::" + name
+						}
+						if subFile := resolveRustImportFile(srcDir, subPath); subFile != "" {
+							ri.rsFiles = appendUniqueString(ri.rsFiles, subFile)
+							ri.rsAliasToFile[localName] = subFile
+							linkedAny = true
+							if anchorID != "" && subFile != f.Path {
+								if targetIDs := byFile[subFile]; len(targetIDs) > 0 {
+									addEdge(anchorID, targetIDs[0], graph.EdgeImport)
+								}
+							}
+						}
+					}
+					if !linkedAny && targetFile != "" && anchorID != "" && targetFile != f.Path {
+						if targetIDs := byFile[targetFile]; len(targetIDs) > 0 {
+							addEdge(anchorID, targetIDs[0], graph.EdgeImport)
+						}
+					}
+				}
 			}
 		}
 		fileImports[f.Path] = ri
@@ -614,6 +867,9 @@ func buildTopology(
 
 	// Resolve Go interface implementations (EdgeImplements).
 	resolveGoImplements(records, fileImports, addEdge)
+
+	// Resolve explicit trait/interface implementations (Rust `impl Trait for Type`, Python Protocol/ABC subclasses).
+	resolveExplicitImplements(files, records, fileImports, byFileAndName, byDistrictAndName, byLangGlobalName, addEdge)
 
 	// Materialize sorted edges and compute FanIn/FanOut.
 	edges := make([]graph.CallEdge, 0, len(edgeWeights))
@@ -703,17 +959,52 @@ func resolveCallTarget(
 
 	// Unqualified call: `computeBatch(...)`, `multiply(...)`, `signal_energy(...)`, `normalize(...)`.
 	if call.Qualifier == "" {
-		if id := pickFirst(byFileAndName[srcFile][call.Name]); id != "" {
-			return id
+		// In Python, instantiating a class `Router(...)` invokes `Router.__init__` when defined.
+		if srcLang == "python" {
+			origName := call.Name
+			if orig, ok := ri.pyAliasToOrig[call.Name]; ok && orig != "" {
+				origName = orig
+			}
+			initName := origName + ".__init__"
+			if id := pickFirst(byFileAndName[srcFile][initName]); id != "" {
+				return id
+			}
+			for _, pf := range ri.pyFiles {
+				if id := pickFirst(byFileAndName[pf][initName]); id != "" {
+					return id
+				}
+			}
+			if id := pickFirst(byDistrictAndName[srcDir][initName]); id != "" {
+				return id
+			}
 		}
-		if id := pickFirst(byDistrictAndName[srcDir][call.Name]); id != "" {
+		if id := pickFirst(byFileAndName[srcFile][call.Name]); id != "" {
 			return id
 		}
 		if id := ri.tsNamedToNode[call.Name]; id != "" && id != srcID {
 			return id
 		}
+		if id := ri.pyNamedToNode[call.Name]; id != "" && id != srcID {
+			return id
+		}
+		if id := ri.rsNamedToNode[call.Name]; id != "" && id != srcID {
+			return id
+		}
+		if id := pickFirst(byDistrictAndName[srcDir][call.Name]); id != "" {
+			return id
+		}
 		for _, tf := range ri.tsFiles {
 			if id := pickFirst(byFileAndName[tf][call.Name]); id != "" {
+				return id
+			}
+		}
+		for _, pf := range ri.pyFiles {
+			if id := pickFirst(byFileAndName[pf][call.Name]); id != "" {
+				return id
+			}
+		}
+		for _, rf := range ri.rsFiles {
+			if id := pickFirst(byFileAndName[rf][call.Name]); id != "" {
 				return id
 			}
 		}
@@ -734,9 +1025,30 @@ func resolveCallTarget(
 	// Qualified call with an explicit receiver type hint (e.g. `e.Scale` with hint `calc.Engine` or `router.score` with hint `Router`).
 	if call.ReceiverHint != "" {
 		recvPkg, recvType := splitReceiverHint(call.ReceiverHint)
+		if recvPkg == "" {
+			if srcLang == "python" {
+				if orig, ok := ri.pyAliasToOrig[recvType]; ok && orig != "" {
+					recvType = orig
+				}
+			} else if srcLang == "rust" {
+				if orig, ok := ri.rsAliasToOrig[recvType]; ok && orig != "" {
+					recvType = orig
+				}
+			}
+		}
 		if recvPkg != "" {
 			if targetDist, ok := ri.goAliasToDistrict[recvPkg]; ok {
 				if id := pickFirst(byDistrictAndRecvMethod[targetDist][recvType][call.Name]); id != "" {
+					return id
+				}
+			}
+			if targetFile, ok := ri.pyAliasToFile[recvPkg]; ok {
+				if id := pickFirst(byFileAndName[targetFile][recvType+"."+call.Name]); id != "" {
+					return id
+				}
+			}
+			if targetFile, ok := ri.rsAliasToFile[recvPkg]; ok {
+				if id := pickFirst(byFileAndName[targetFile][recvType+"."+call.Name]); id != "" {
 					return id
 				}
 			}
@@ -750,6 +1062,16 @@ func resolveCallTarget(
 		}
 		for _, tf := range ri.tsFiles {
 			if id := pickFirst(byFileAndName[tf][fullName]); id != "" {
+				return id
+			}
+		}
+		for _, pf := range ri.pyFiles {
+			if id := pickFirst(byFileAndName[pf][fullName]); id != "" {
+				return id
+			}
+		}
+		for _, rf := range ri.rsFiles {
+			if id := pickFirst(byFileAndName[rf][fullName]); id != "" {
 				return id
 			}
 		}
@@ -770,10 +1092,37 @@ func resolveCallTarget(
 		}
 	}
 
+	// Module-qualified Python call (e.g. `router.normalize(...)` or `router.Router(...)`).
+	if targetFile, ok := ri.pyAliasToFile[call.Qualifier]; ok {
+		if id := pickFirst(byFileAndName[targetFile][call.Name+".__init__"]); id != "" {
+			return id
+		}
+		if id := pickFirst(byFileAndName[targetFile][call.Name]); id != "" {
+			return id
+		}
+	}
+
+	// Module-qualified Rust call (e.g. `router::normalize(...)`).
+	if targetFile, ok := ri.rsAliasToFile[call.Qualifier]; ok {
+		if id := pickFirst(byFileAndName[targetFile][call.Name]); id != "" {
+			return id
+		}
+	}
+
 	// Receiver / member method call without type hint (e.g. `e.Scale` or `obj.Method`).
 	// Search imported districts / files first, then same district.
 	for _, tf := range ri.tsFiles {
 		if id := pickFirst(byFileAndName[tf][call.Name]); id != "" {
+			return id
+		}
+	}
+	for _, pf := range ri.pyFiles {
+		if id := pickFirst(byFileAndName[pf][call.Name]); id != "" {
+			return id
+		}
+	}
+	for _, rf := range ri.rsFiles {
+		if id := pickFirst(byFileAndName[rf][call.Name]); id != "" {
 			return id
 		}
 	}
@@ -891,6 +1240,90 @@ func resolveGoImplements(
 			}
 		}
 	}
+}
+
+func resolveExplicitImplements(
+	files []*FileSymbols,
+	records []nodeRecord,
+	fileImports map[string]resolvedImports,
+	byFileAndName map[string]map[string][]string,
+	byDistrictAndName map[string]map[string][]string,
+	byLangGlobalName map[string]map[string][]string,
+	addEdge func(src, dst string, kind graph.EdgeKind),
+) {
+	nodeKindByID := make(map[string]graph.SymbolKind, len(records))
+	for _, rec := range records {
+		nodeKindByID[rec.node.ID] = rec.node.Kind
+	}
+
+	pickKind := func(ids []string, want graph.SymbolKind) string {
+		for _, id := range ids {
+			if nodeKindByID[id] == want {
+				return id
+			}
+		}
+		return ""
+	}
+
+	findSymbol := func(f *FileSymbols, name string, want graph.SymbolKind) string {
+		srcDir := districtForFile(f.Path)
+		ri := fileImports[f.Path]
+		if id := pickKind(byFileAndName[f.Path][name], want); id != "" {
+			return id
+		}
+		if f.Lang == "rust" {
+			if id := ri.rsNamedToNode[name]; id != "" && nodeKindByID[id] == want {
+				return id
+			}
+			for _, rf := range ri.rsFiles {
+				if id := pickKind(byFileAndName[rf][name], want); id != "" {
+					return id
+				}
+			}
+		}
+		if f.Lang == "python" {
+			if id := ri.pyNamedToNode[name]; id != "" && nodeKindByID[id] == want {
+				return id
+			}
+			for _, pf := range ri.pyFiles {
+				if id := pickKind(byFileAndName[pf][name], want); id != "" {
+					return id
+				}
+			}
+		}
+		if id := pickKind(byDistrictAndName[srcDir][name], want); id != "" {
+			return id
+		}
+		if ids := byLangGlobalName[f.Lang][name]; len(ids) == 1 && nodeKindByID[ids[0]] == want {
+			return ids[0]
+		}
+		return ""
+	}
+
+	for _, f := range files {
+		for _, imp := range f.Implements {
+			if imp.StructName == "" || imp.TraitName == "" {
+				continue
+			}
+			structID := findSymbol(f, imp.StructName, graph.SymbolStruct)
+			if structID == "" {
+				continue
+			}
+			traitID := findSymbol(f, imp.TraitName, graph.SymbolInterface)
+			if traitID != "" && structID != traitID {
+				addEdge(structID, traitID, graph.EdgeImplements)
+			}
+		}
+	}
+}
+
+func appendUniqueString(slice []string, val string) []string {
+	for _, s := range slice {
+		if s == val {
+			return slice
+		}
+	}
+	return append(slice, val)
 }
 
 func allocateNodeID(districtID string, f *FileSymbols, raw RawSymbol, used map[string]struct{}) string {

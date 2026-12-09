@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 const (
@@ -475,7 +475,7 @@ func extractSpanAttrs(attrs []otlpAttribute) spanCodeAttrs {
 					out.lineno = n
 				}
 			}
-		case "alloc.bytes", "cartograph.alloc_bytes":
+		case "alloc.bytes", "circuitome.alloc_bytes":
 			if a.Value.IntValue != nil && *a.Value.IntValue > 0 {
 				out.allocBytes = uint64(*a.Value.IntValue)
 			}

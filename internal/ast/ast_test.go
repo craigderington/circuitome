@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 func TestAnalyzeFixtures(t *testing.T) {
@@ -93,6 +93,59 @@ func TestAnalyzeFixtures(t *testing.T) {
 				{srcSubstr: "src.dispatchAll", dstSubstr: "src.Packet", kind: graph.EdgeImport},
 			},
 		},
+		{
+			name:              "mini-py",
+			fixtureDir:        filepath.Join("..", "..", "testdata", "mini-py"),
+			expectedDistricts: []string{"."},
+			expectedSymbols: []expectedSymbol{
+				{name: "Scorer", kind: graph.SymbolInterface, minComplexity: 1},
+				{name: "Router", kind: graph.SymbolStruct, minComplexity: 1},
+				{name: "Router.__init__", kind: graph.SymbolMethod, minComplexity: 1},
+				{name: "Router.clamp_scale", kind: graph.SymbolMethod, minComplexity: 2},
+				{name: "Router.score", kind: graph.SymbolMethod, minComplexity: 4},
+				{name: "normalize", kind: graph.SymbolFunc, minComplexity: 2},
+				{name: "dispatch_all", kind: graph.SymbolFunc, minComplexity: 3},
+				{name: "bootstrap", kind: graph.SymbolFunc, minComplexity: 1},
+			},
+			expectedEdges: []expectedEdge{
+				{srcSubstr: "main.bootstrap", dstSubstr: "main.dispatch_all", kind: graph.EdgeCall},
+				{srcSubstr: "main.dispatch_all", dstSubstr: "router.Router.__init__", kind: graph.EdgeCall},
+				{srcSubstr: "main.dispatch_all", dstSubstr: "router.Router.score", kind: graph.EdgeCall},
+				{srcSubstr: "main.dispatch_all", dstSubstr: "router.normalize", kind: graph.EdgeCall},
+				{srcSubstr: "router.Router.score", dstSubstr: "router.Router.clamp_scale", kind: graph.EdgeCall},
+				{srcSubstr: "router.Router.score", dstSubstr: "router.normalize", kind: graph.EdgeCall},
+				{srcSubstr: "main.dispatch_all", dstSubstr: "router.Router", kind: graph.EdgeImport},
+				{srcSubstr: "main.dispatch_all", dstSubstr: "router.normalize", kind: graph.EdgeImport},
+				{srcSubstr: "router.Router", dstSubstr: "router.Scorer", kind: graph.EdgeImplements},
+			},
+		},
+		{
+			name:              "mini-rs",
+			fixtureDir:        filepath.Join("..", "..", "testdata", "mini-rs"),
+			expectedDistricts: []string{"src"},
+			expectedSymbols: []expectedSymbol{
+				{name: "Scorer", kind: graph.SymbolInterface, minComplexity: 1},
+				{name: "Priority", kind: graph.SymbolStruct, minComplexity: 1},
+				{name: "Router", kind: graph.SymbolStruct, minComplexity: 1},
+				{name: "Router.new", kind: graph.SymbolMethod, minComplexity: 1},
+				{name: "Router.scaled", kind: graph.SymbolMethod, minComplexity: 2},
+				{name: "Router.score", kind: graph.SymbolMethod, minComplexity: 3},
+				{name: "normalize", kind: graph.SymbolFunc, minComplexity: 3},
+				{name: "dispatch_all", kind: graph.SymbolFunc, minComplexity: 3},
+				{name: "main", kind: graph.SymbolFunc, minComplexity: 1},
+			},
+			expectedEdges: []expectedEdge{
+				{srcSubstr: "src.main", dstSubstr: "src.dispatch_all", kind: graph.EdgeCall},
+				{srcSubstr: "src.dispatch_all", dstSubstr: "src.Router.new", kind: graph.EdgeCall},
+				{srcSubstr: "src.dispatch_all", dstSubstr: "src.Router.score", kind: graph.EdgeCall},
+				{srcSubstr: "src.dispatch_all", dstSubstr: "src.normalize", kind: graph.EdgeCall},
+				{srcSubstr: "src.Router.score", dstSubstr: "src.Router.scaled", kind: graph.EdgeCall},
+				{srcSubstr: "src.Router.score", dstSubstr: "src.normalize", kind: graph.EdgeCall},
+				{srcSubstr: "src.dispatch_all", dstSubstr: "src.Router", kind: graph.EdgeImport},
+				{srcSubstr: "src.dispatch_all", dstSubstr: "src.Scorer", kind: graph.EdgeImport},
+				{srcSubstr: "src.Router", dstSubstr: "src.Scorer", kind: graph.EdgeImplements},
+			},
+		},
 	}
 
 	eng := DefaultEngine()
@@ -105,7 +158,7 @@ func TestAnalyzeFixtures(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if (tc.name == "mini-c" || tc.name == "mini-ts") && !hasTS {
+			if (tc.name == "mini-c" || tc.name == "mini-ts" || tc.name == "mini-py" || tc.name == "mini-rs") && !hasTS {
 				t.Skip("skipping tree-sitter fixture in !cgo build")
 			}
 
@@ -191,6 +244,8 @@ func TestDeterminism(t *testing.T) {
 		filepath.Join("..", "..", "testdata", "mini-go"),
 		filepath.Join("..", "..", "testdata", "mini-c"),
 		filepath.Join("..", "..", "testdata", "mini-ts"),
+		filepath.Join("..", "..", "testdata", "mini-py"),
+		filepath.Join("..", "..", "testdata", "mini-rs"),
 	}
 
 	eng := DefaultEngine()
@@ -249,7 +304,7 @@ func TestArrowFunctionsTSXAndSkippedDirs(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	// Create skipped directories that must never appear in topology.
-	for _, skip := range []string{".git", "node_modules", "dist", "bin", "vendor", ".hidden"} {
+	for _, skip := range []string{".git", "node_modules", "dist", "bin", "vendor", ".hidden", "__pycache__", ".venv", "venv", "target"} {
 		p := filepath.Join(tmpDir, skip)
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
@@ -325,7 +380,7 @@ export const AppBadge = (props: { label: string }) => {
 	assertValidLayout(t, snap)
 }
 
-func TestDogfoodCartographRepo(t *testing.T) {
+func TestDogfoodCircuitomeRepo(t *testing.T) {
 	repoRoot := filepath.Join("..", "..")
 	snap, err := AnalyzeRepo(repoRoot)
 	if err != nil {
@@ -403,6 +458,252 @@ func TestEmptyRepoAndSkewedLayout(t *testing.T) {
 		t.Fatalf("skewed Validate(): %v", err)
 	}
 	assertValidLayout(t, skewed)
+}
+
+func TestPythonAndRustEdgeCases(t *testing.T) {
+	// Verify analyzer extension contracts work in both cgo and !cgo builds.
+	pyExts := NewPythonAnalyzer().Extensions()
+	if len(pyExts) != 1 || pyExts[0] != ".py" {
+		t.Fatalf("PythonAnalyzer.Extensions() = %v, want [.py]", pyExts)
+	}
+	rsExts := NewRustAnalyzer().Extensions()
+	if len(rsExts) != 1 || rsExts[0] != ".rs" {
+		t.Fatalf("RustAnalyzer.Extensions() = %v, want [.rs]", rsExts)
+	}
+
+	eng := DefaultEngine()
+	hasPy, hasRs := false, false
+	for _, ext := range eng.SupportedExtensions() {
+		if ext == ".py" {
+			hasPy = true
+		}
+		if ext == ".rs" {
+			hasRs = true
+		}
+	}
+	if !hasPy || !hasRs {
+		t.Skip("skipping Python/Rust tree-sitter edge case tests in !cgo build")
+	}
+
+	t.Run("python-decorators-aliases-complexity", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		pkgDir := filepath.Join(tmpDir, "pkg")
+		if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkgDir, "helper.py"), []byte(`
+class Engine:
+    def __init__(self, factor: int) -> None:
+        self.factor = factor
+
+    def run(self, x: int) -> int:
+        return x * self.factor
+
+
+def clamp(v: int) -> int:
+    return v if v > 0 else 0
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkgDir, "service.py"), []byte(`
+from .helper import Engine as Eng
+import helper as hlpr
+
+
+def decorator(fn):
+    return fn
+
+
+class Service:
+    def __init__(self) -> None:
+        self.eng = Eng(3)
+
+    def execute(self, items: list[int]) -> int:
+        vals = [x for x in items if x > 0]
+        total = 0
+        try:
+            for v in vals:
+                total += self.eng.run(v)
+        except ValueError:
+            return 0
+        return hlpr.clamp(total)
+
+
+@decorator
+async def classify(code: int) -> str:
+    match code:
+        case 200:
+            return "ok"
+        case 404:
+            return "missing"
+        case _:
+            return "other"
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		snap, err := AnalyzeRepo(tmpDir)
+		if err != nil {
+			t.Fatalf("AnalyzeRepo(python edge cases): %v", err)
+		}
+		if err := snap.Validate(); err != nil {
+			t.Fatalf("Validate(): %v", err)
+		}
+
+		nodesByName := make(map[string]graph.SymbolNode, len(snap.Nodes))
+		for _, n := range snap.Nodes {
+			nodesByName[n.Name] = n
+			if n.Lang != "python" {
+				t.Errorf("node %q lang = %q, want python", n.ID, n.Lang)
+			}
+			if n.Signature == "" {
+				t.Errorf("node %q has empty signature", n.ID)
+			}
+		}
+
+		execNode, ok := nodesByName["Service.execute"]
+		if !ok {
+			t.Fatalf("missing Service.execute; got %v", nodeIDs(snap.Nodes))
+		}
+		// 1 base + for_in_clause + if_clause + for_statement + except_clause >= 5
+		if execNode.Metrics.Complexity < 5 {
+			t.Errorf("Service.execute complexity = %d, want >= 5", execNode.Metrics.Complexity)
+		}
+
+		classifyNode, ok := nodesByName["classify"]
+		if !ok {
+			t.Fatalf("missing decorated async function classify; got %v", nodeIDs(snap.Nodes))
+		}
+		// 1 base + 3 case_clause >= 4
+		if classifyNode.Metrics.Complexity < 4 {
+			t.Errorf("classify complexity = %d, want >= 4", classifyNode.Metrics.Complexity)
+		}
+
+		edgeSet := make(map[string]bool, len(snap.Edges))
+		for _, e := range snap.Edges {
+			edgeSet[e.ID] = true
+		}
+		for _, want := range []string{
+			"pkg.Service.__init__->pkg.Engine.__init__:call",
+			"pkg.Service.execute->pkg.Engine.run:call",
+			"pkg.Service.execute->pkg.clamp:call",
+		} {
+			if !edgeSet[want] {
+				t.Errorf("missing expected python edge %q; got %v", want, edgeIDs(snap.Edges))
+			}
+		}
+		assertFanMetricsMatchEdges(t, snap)
+		assertValidLayout(t, snap)
+	})
+
+	t.Run("rust-fields-inline-mod-loops", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		srcDir := filepath.Join(tmpDir, "src")
+		if err := os.MkdirAll(srcDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(srcDir, "engine.rs"), []byte(`
+pub struct Engine {
+    factor: i32,
+}
+
+impl Engine {
+    pub fn new(factor: i32) -> Self {
+        Self { factor }
+    }
+
+    pub fn run(&self, x: i32) -> i32 {
+        x * self.factor
+    }
+}
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(srcDir, "lib.rs"), []byte(`
+mod engine;
+
+use crate::engine::Engine;
+
+pub struct Runner {
+    eng: Engine,
+}
+
+impl Runner {
+    pub fn build() -> Self {
+        Self { eng: Engine::new(2) }
+    }
+
+    pub fn sweep(&self, mut n: i32) -> i32 {
+        let mut acc = 0;
+        while n > 0 && acc < 1000 {
+            acc += self.eng.run(n);
+            n -= 1;
+        }
+        loop {
+            if acc >= 0 || n == 0 {
+                break;
+            }
+        }
+        inner::bump(acc)
+    }
+}
+
+mod inner {
+    pub fn bump(v: i32) -> i32 {
+        v + 1
+    }
+}
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		snap, err := AnalyzeRepo(tmpDir)
+		if err != nil {
+			t.Fatalf("AnalyzeRepo(rust edge cases): %v", err)
+		}
+		if err := snap.Validate(); err != nil {
+			t.Fatalf("Validate(): %v", err)
+		}
+
+		nodesByName := make(map[string]graph.SymbolNode, len(snap.Nodes))
+		for _, n := range snap.Nodes {
+			nodesByName[n.Name] = n
+			if n.Lang != "rust" {
+				t.Errorf("node %q lang = %q, want rust", n.ID, n.Lang)
+			}
+			if n.Signature == "" {
+				t.Errorf("node %q has empty signature", n.ID)
+			}
+		}
+
+		sweepNode, ok := nodesByName["Runner.sweep"]
+		if !ok {
+			t.Fatalf("missing Runner.sweep; got %v", nodeIDs(snap.Nodes))
+		}
+		// 1 base + while + && + loop + if + || = 6
+		if sweepNode.Metrics.Complexity < 6 {
+			t.Errorf("Runner.sweep complexity = %d, want >= 6", sweepNode.Metrics.Complexity)
+		}
+		if _, ok := nodesByName["bump"]; !ok {
+			t.Fatalf("missing inline mod function bump; got %v", nodeIDs(snap.Nodes))
+		}
+
+		edgeSet := make(map[string]bool, len(snap.Edges))
+		for _, e := range snap.Edges {
+			edgeSet[e.ID] = true
+		}
+		for _, want := range []string{
+			"src.Runner.build->src.Engine.new:call",
+			"src.Runner.sweep->src.Engine.run:call",
+			"src.Runner.sweep->src.bump:call",
+		} {
+			if !edgeSet[want] {
+				t.Errorf("missing expected rust edge %q; got %v", want, edgeIDs(snap.Edges))
+			}
+		}
+		assertFanMetricsMatchEdges(t, snap)
+		assertValidLayout(t, snap)
+	})
 }
 
 func assertFanMetricsMatchEdges(t *testing.T, snap graph.TopologySnapshot) {

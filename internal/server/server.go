@@ -18,7 +18,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 // HistoryStore stores time-indexed runtime pulse batches for scrubbing and replay.
@@ -32,7 +32,7 @@ type HistoryStore interface {
 // AnalyzerFunc re-analyzes a repository into a fresh deterministic TopologySnapshot.
 type AnalyzerFunc func(repoRoot string, revision uint64) (graph.TopologySnapshot, error)
 
-// Config configures a Cartograph HTTP and WebSocket hub server.
+// Config configures a Circuitome HTTP and WebSocket hub server.
 type Config struct {
 	RepoRoot        string
 	Addr            string
@@ -60,7 +60,7 @@ func (c *wsClient) closeConn() {
 	})
 }
 
-// Server hosts the Cartograph REST API, embedded web UI, WebSocket telemetry hub,
+// Server hosts the Circuitome REST API, embedded web UI, WebSocket telemetry hub,
 // file watcher, and Neovim RPC bridge.
 type Server struct {
 	cfg      Config
@@ -183,7 +183,7 @@ func (s *Server) triggerReanalyze() {
 
 	snap, err := s.cfg.Reanalyze(repoRoot, nextRev)
 	if err != nil {
-		log.Printf("cartograph: reanalyze failed: %v", err)
+		log.Printf("circuitome: reanalyze failed: %v", err)
 		return
 	}
 	if snap.Revision < nextRev {

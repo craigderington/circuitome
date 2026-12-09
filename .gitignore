@@ -1,6 +1,6 @@
 # Binaries
 /bin/
-/cartograph
+/circuitome
 
 # Markdown & scratch text files (only README.md may be committed)
 *.md

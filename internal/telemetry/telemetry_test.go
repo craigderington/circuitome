@@ -7,18 +7,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 func sampleTestTopology() graph.TopologySnapshot {
 	return graph.TopologySnapshot{
 		SchemaVersion: graph.SchemaVersion,
-		RepoRoot:      "/workspace/cartograph",
+		RepoRoot:      "/workspace/circuitome",
 		GeneratedAt:   time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
 		Revision:      3,
 		Districts: []graph.District{
@@ -488,7 +489,7 @@ func TestOTLPCollectorHandlerMappingAndErrors(t *testing.T) {
 						"startTimeUnixNano": "1733680000005000000",
 						"endTimeUnixNano": "1733680000035000000",
 						"attributes": [
-							{"key": "code.filepath", "value": {"stringValue": "/workspace/cartograph/pkg/engine/worker.go"}},
+							{"key": "code.filepath", "value": {"stringValue": "/workspace/circuitome/pkg/engine/worker.go"}},
 							{"key": "code.lineno", "value": {"intValue": "32"}}
 						],
 						"status": {"code": "STATUS_CODE_OK"}
@@ -510,7 +511,7 @@ func TestOTLPCollectorHandlerMappingAndErrors(t *testing.T) {
 						"traceId": "abc123",
 						"spanId": "span-save",
 						"parentSpanId": "span-parse",
-						"name": "github.com/cartograph/cartograph/internal/store.SaveSnapshot",
+						"name": "github.com/circuitome/circuitome/internal/store.SaveSnapshot",
 						"startTimeUnixNano": "1733680000015000000",
 						"endTimeUnixNano": "1733680000025000000",
 						"status": {"code": 2}
@@ -646,10 +647,10 @@ func TestGoRunnerParsePprofTopAndTestOutput(t *testing.T) {
 	pprofSample := `
 Showing nodes accounting for 200ms, 100% of 200ms total
       flat  flat%   sum%        cum   cum%
-      80ms 40.00% 40.00%      140ms 70.00%  github.com/cartograph/cartograph/pkg/engine.Start
-      50ms 25.00% 65.00%       90ms 45.00%  github.com/cartograph/cartograph/pkg/engine.(*Worker).Tick
-      30ms 15.00% 80.00%       40ms 20.00%  github.com/cartograph/cartograph/internal/ast.ParseFile (inline)
-      10ms  5.00% 85.00%       10ms  5.00%  github.com/cartograph/cartograph/internal/ast.ParseFile.func1
+      80ms 40.00% 40.00%      140ms 70.00%  github.com/circuitome/circuitome/pkg/engine.Start
+      50ms 25.00% 65.00%       90ms 45.00%  github.com/circuitome/circuitome/pkg/engine.(*Worker).Tick
+      30ms 15.00% 80.00%       40ms 20.00%  github.com/circuitome/circuitome/internal/ast.ParseFile (inline)
+      10ms  5.00% 85.00%       10ms  5.00%  github.com/circuitome/circuitome/internal/ast.ParseFile.func1
       30ms 15.00% 100.00%      30ms 15.00%  runtime.mallocgc
 `
 
@@ -764,19 +765,22 @@ func TestGoRunnerPrepareCommandAndErrors(t *testing.T) {
 		t.Fatal("expected error when GoRunner has empty command")
 	}
 
-	badRunner := NewGoRunner(".", []string{"cartograph-nonexistent-binary-xyz"}, nil)
+	badRunner := NewGoRunner(".", []string{"circuitome-nonexistent-binary-xyz"}, nil)
 	if err := badRunner.Start(context.Background(), nil); err == nil {
 		t.Fatal("expected error for nonexistent binary")
 	}
 }
 
-func TestEBPFCollectorStub(t *testing.T) {
-	c := NewEBPFCollector("/usr/local/bin/app", nil)
+func TestEBPFCollectorNameAndMissingBinary(t *testing.T) {
+	c := NewEBPFCollector("/nonexistent/circuitome/missing-app", nil)
 	if c.Name() != "EBPF" {
 		t.Fatalf("EBPFCollector.Name() = %q, want EBPF", c.Name())
 	}
 	err := c.Start(context.Background(), nil)
-	if !errors.Is(err, ErrEBPFUnsupported) {
-		t.Fatalf("EBPFCollector.Start() = %v, want ErrEBPFUnsupported", err)
+	if err == nil {
+		t.Fatal("expected error from EBPFCollector.Start on missing binary")
+	}
+	if runtime.GOOS != "linux" && !errors.Is(err, ErrEBPFUnsupported) {
+		t.Fatalf("EBPFCollector.Start() on %s = %v, want ErrEBPFUnsupported", runtime.GOOS, err)
 	}
 }

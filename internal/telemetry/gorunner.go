@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cartograph/cartograph/pkg/graph"
+	"github.com/circuitome/circuitome/pkg/graph"
 )
 
 var (
@@ -55,7 +55,7 @@ func (g *GoRunner) Start(ctx context.Context, emit func(graph.RuntimePulseBatch)
 		return errors.New("go runner requires a non-empty command")
 	}
 
-	tmpDir, err := os.MkdirTemp("", "cartograph-gorunner-*")
+	tmpDir, err := os.MkdirTemp("", "circuitome-gorunner-*")
 	if err != nil {
 		return fmt.Errorf("create temp profile dir: %w", err)
 	}
